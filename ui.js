@@ -70,6 +70,8 @@ let cfg = {
     ambient: 50,
     ...read("cfg", {}),
   },
+  // The former 3x setting is now 2.5x.
+  speedMigrated=cfg.speed===3&&(cfg.speed=2.5),
   page = "home",
   g,
   me,
@@ -478,6 +480,12 @@ function sampleFrames(anim){
   frameDefaults.set(e,t.easing);
   e.updateTiming({easing:"steps("+Math.max(1,Math.round(t.duration*.03))+",end)"});
 }
+// Script animations and transitions never fire animationstart, so sample them too.
+const nativeAnimate=Element.prototype.animate;
+Element.prototype.animate=function(...args){const anim=nativeAnimate.apply(this,args);sampleFrames(anim);return anim};
+document.addEventListener("transitionrun",ev=>{
+  if(cfg.eco&&ev.target.getAnimations)for(const a of ev.target.getAnimations())sampleFrames(a);
+},true);
 document.addEventListener("animationstart",ev=>{
  if(cfg.eco&&ev.target.getAnimations)for(const a of ev.target.getAnimations())sampleFrames(a);
 },true);
@@ -749,7 +757,7 @@ function rules() {
     "guidebook",
   );
 }
-const scenery=[["雾隐峡谷","rift"],["月影悬城","arena-275"],["流萤秘境","arena-cf1"],["落日圣坛","arena-f4a"]];
+const scenery=[["雾隐峡谷","rift"],["经典舞台","stage"],["流萤秘境","arena-cf1"],["落日圣坛","arena-f4a"]];
 function backdrop(i){return "url(art/"+(scenery[i]||scenery[3])[1]+".webp)"}
 function setBackdrop(){world.style.setProperty("--arena-art",backdrop(cfg.scenery))}
 setBackdrop();
@@ -758,8 +766,8 @@ function settings() {
     heading("设置") +
       '<div class="lobby"><h3>播放速度</h3>' +
       tabs(
-        ["正常速度", "两倍速度", "三倍速度"],
-        ["正常速度","两倍速度","三倍速度"][cfg.speed-1],
+        ["正常速度", "两倍速度", "2.5倍速度"],
+        ["正常速度","两倍速度","2.5倍速度"][cfg.speed===2.5?2:cfg.speed-1],
         "rate",
       ) +
       "<p>仅加快 AI 和动画，保留玩家的思考时间。</p>" +
@@ -3464,7 +3472,7 @@ function updateGround() {
     owner,
     a.card || a.as || a.fromSecret ? "secret" : "hand",
   );
-  b.style.setProperty("--travel", cfg.speed === 1 ? "960ms" : cfg.speed===3?"320ms":"710ms");
+  b.style.setProperty("--travel", cfg.speed === 1 ? "960ms" : cfg.speed===2.5?"380ms":"710ms");
   const source = el("seats")?.children[owner];
   if(!returning)source?.animate(
     [
@@ -4116,7 +4124,7 @@ function recastView(a, ms) {
     a.slot || (typeof a.cards[0] === "string" ? "hand" : "secret"),
   );
   return (
-    '<div class="recastStage" style="--ms:' +
+    '<div class="recastStage'+(a.fx==="recast"?" forge":"")+'" style="--ms:' +
     ms +
     "ms;--fromX:" +
     (x - 800) +
@@ -4129,10 +4137,10 @@ function recastView(a, ms) {
     " 张</strong><div>" +
     a.cards
       .map(
-        (c) =>
-          "<div>" +
+        (c,i) =>
+          '<div style="--i:'+i+'"><b class="rcFace">' +
           (typeof c === "string" ? handHTML(c) : smallCard(c)) +
-          "</div>",
+          "</b>"+(a.fx==="recast"?Array.from({length:10},(_,k)=>'<em style="--a:'+(k*36+i*13)+'deg;--d:'+(95+(k%3)*38)+'px"></em>').join(""):"")+"</div>",
       )
       .join("") +
     "</div></div>"
@@ -4180,7 +4188,7 @@ function flyBarrel(a){
  ghost.style.cssText="left:"+x+"px;top:"+y+"px;width:"+w+"px;height:"+card.offsetHeight+"px";
  world.append(ghost);
  card.style.visibility="hidden";
- const duration=490/(cfg.speed===3?3:Math.sqrt(cfg.speed));
+ const duration=490/(cfg.speed===2.5?2.5:Math.sqrt(cfg.speed));
  sound("moveCard");
  ghost.animate([{translate:"-50% -50%"},{translate:"calc(-50% + "+(tx-x)*.52+"px) calc(-50% + "+((ty-y)*.52-85)+"px)",scale:".75",offset:.48},{translate:"calc(-50% + "+(tx-x)+"px) calc(-50% + "+(ty-y)+"px)",scale:".18"}],{duration,easing:"cubic-bezier(.32,.04,.22,1)",fill:"both"}).onfinish=()=>ghost.remove();
  const flight={start:performance.now(),duration:duration+110};
@@ -4289,7 +4297,7 @@ function effect(a) {
   if(who!==0 && fx==="draw"&&!a.ordinary&&!a.transfer&&!a.skillName)ms=Math.min(ms,cfg.speed===1?1260:940);
   if (a.angel) ms = 2600;
   if (fx === "soul") ms = 1550;
-  if(cfg.speed===3)ms=Math.max(160,Math.round(Math.max(refTime,ms)/3));
+  if(cfg.speed===2.5)ms=Math.max(160,Math.round(Math.max(refTime,ms)/2.5));
   if(fx==="request"){ms= Math.max(950,1550/cfg.speed);seatClocks(ms);}
   el("notice").innerHTML =
     a.card ||
@@ -4604,7 +4612,7 @@ function effect(a) {
     enqueueVisual(
       a,
       html,
-      cfg.speed===3 ? Math.max(310,ms) : a.hero===103 && a.skillName==="枪火谈判" ? 680 : Math.max(1450, Math.min(ms, panel ? 3250 : a.card ? 1700 : 1950)),
+      cfg.speed===2.5 ? Math.max(370,ms) : a.hero===103 && a.skillName==="枪火谈判" ? 680 : Math.max(1450, Math.min(ms, panel ? 3250 : a.card ? 1700 : 1950)),
     );
     next();
     return;
@@ -4663,7 +4671,7 @@ function effect(a) {
     const arrival=played?.getAnimations().find(anim=>anim.animationName==="fromOwner");
     ms=arrival?Math.max(0,arrival.effect.getTiming().duration-(arrival.currentTime||0)):(cfg.speed===1?960:710);
   }
-  if(fx==="roll"&&a.target!=null)ms=cfg.speed===1?2090:cfg.speed===3?820:1640;
+  if(fx==="roll"&&a.target!=null)ms=cfg.speed===1?2090:cfg.speed===2.5?980:1640;
   auto(ms, () => {
     if (fx === "roll") rememberPlay(a);
     next();
@@ -4895,7 +4903,7 @@ function control(key, val) {
       for(const anim of document.getAnimations?.()||[])sampleFrames(anim);
       top();notify(cfg.eco?"30 帧省电模式已开启":"省电模式已关闭");break;
     case "speed":
-      cfg.speed = cfg.speed%3+1;
+      cfg.speed = cfg.speed===1?2:cfg.speed===2?2.5:1;
       syncSpeed43();
       break;
     case "full":
@@ -4940,7 +4948,7 @@ function control(key, val) {
       modal.querySelectorAll(".scenery button").forEach((b,i)=>b.setAttribute("aria-pressed",i===cfg.scenery));
       break;
     case "rate":
-      cfg.speed = 1 + val;
+      cfg.speed = [1,2,2.5][val];
       modal.querySelectorAll('[data-do^="rate:"]').forEach(b=>b.classList.toggle("selected",b.dataset.do==="rate:"+val));
       syncSpeed43();
       break;
